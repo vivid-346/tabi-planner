@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>行き先をさがす｜旅のノート</title>
-<style>
+<style>.backapp{display:inline-flex;align-items:center;gap:4px;margin:10px 0 0 12px;font-size:14px;color:inherit;text-decoration:none;opacity:.75;min-height:44px}.backapp[hidden]{display:none}
+
 :root{--ground:#EBF1F0;--paper:#fff;--ink:#13302E;--muted:#58706D;--line:#D3E0DD;--accent:#0E6C74;--accent-soft:#D8EBEB;--land:#F4EFE2;--c1:#C2364A;
 --sans:"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic","Noto Sans JP",system-ui,sans-serif;
 --display:"Hiragino Maru Gothic ProN","BIZ UDPGothic","Hiragino Sans","Yu Gothic UI",system-ui,sans-serif;
@@ -122,7 +123,41 @@ main{padding:0 14px}
 .tb.neg i{background:#c9d3d1}
 .memo{background:var(--accent-soft);border-radius:10px;padding:10px;font-size:13px;line-height:1.7;margin-top:10px;white-space:pre-wrap}
 .copy{margin-top:8px;border:1.5px solid var(--accent);color:var(--accent);background:#fff;border-radius:10px;font:inherit;font-size:13px;padding:7px 12px;cursor:pointer}
-.backapp{display:inline-flex;align-items:center;gap:4px;margin:10px 0 0 12px;font-size:14px;color:inherit;text-decoration:none;opacity:.75;min-height:44px}
+
+/* ===== 旅のノート本体と同じ見た目に合わせる ===== */
+body{display:block!important}.phone{margin:0 auto}#memoCp{margin:12px 0 0}
+:root{--ground:#FFFDF8;--paper:#FFFFFF;--ink:#102954;--muted:#63718B;--line:#E5E9EF;--accent:#0759E8;--accent-soft:#EAF1FD;--land:#F1F2F5;--c1:#E0435A;
+--sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;--display:var(--sans);--shadow:none}
+body{background:var(--ground);font-size:17px;line-height:1.5;letter-spacing:.01em;font-feature-settings:"palt" 1}
+.phone{background:var(--ground)}
+header{background:var(--ground);min-height:56px;padding:8px 16px}
+header h1{font-size:16px;font-weight:800;letter-spacing:-.01em}
+.back{background:none;box-shadow:none;width:auto;height:44px;border-radius:0;color:var(--accent);font-size:17px;padding:0 4px 0 0}
+.backapp{color:var(--accent);opacity:1;font-weight:600;margin:6px 0 0 16px}
+main{padding:0 16px}
+.lead{font-size:15px}
+.q,.trend,.mapwrap,.pick,.row,.col,.card{box-shadow:none;border:1px solid var(--line)}
+.q{border-radius:16px;padding:16px}
+.q h2{font-size:15px;font-weight:700}
+.chip{border:1px solid var(--line);font-weight:600;font-size:15px;padding:9px 14px;min-height:40px}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.q input{border:1px solid #D4D4DA;border-radius:12px;padding:11px 12px;font-size:17px;min-height:48px}
+.primary{border-radius:12px;background:var(--accent);font-weight:650;font-size:17px;min-height:52px;padding:13px 18px}
+.ghost{border:1px solid var(--line);border-radius:12px;font-weight:650;font-size:16px;min-height:44px}
+.row b,.body h3,.sw h3,.col h3,.trend h3,.done h2,.pc span{font-family:var(--sans);letter-spacing:-.01em}
+.sw h3{font-size:24px;font-weight:700}
+.done h2{font-size:24px;font-weight:700}
+.sw{border:1px solid var(--line);box-shadow:0 1px 2px rgba(16,41,84,.06),0 8px 24px rgba(16,41,84,.08);border-radius:20px}
+.acts button{border:1px solid var(--line);box-shadow:0 1px 2px rgba(16,41,84,.06)}
+.bar{background:linear-gradient(rgba(255,253,248,0),var(--ground) 30%)}
+.bar button{background:var(--accent);border-radius:12px;font-weight:650;font-size:17px;min-height:52px}
+.bar button span{background:#fff;color:var(--accent)}
+.tag,.slots span{background:rgba(16,41,84,.78)}
+.colact button{border:1px solid var(--line);border-radius:12px;font-weight:650;min-height:40px}
+.copy{border:1px solid var(--accent);border-radius:12px;font-weight:650;min-height:40px}
+.memo,.sum{background:var(--accent-soft)}
+.tb.neg i{background:#D5DBE5}
+.mapwrap path.dim{fill:#E3E7EE}
 </style><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body><a class="backapp" href="index.html">‹ 旅のノートに戻る</a><div class="phone">
 <header><button class="back" id="back" hidden aria-label="戻る">&#8249;</button><h1 id="title">行き先さがし</h1></header>
 <div class="crumb" id="crumb"></div>
@@ -165,12 +200,12 @@ function trendHTML(){const T=trend();if(T.L.length<2)return '<div class="trend">
  const rg=Object.entries(T.regs).sort((a,b)=>b[1]-a[1]).map(([r,n])=>`${r}${n}`).join('・');
  const memo=`【好みの傾向(旅のノートより)】\n・${S.who}・${S.who==='ひとり'?1:S.n}人で${S.days}、${S.from}から出発${S.date?`\n・出発日:${S.date}`:''}${S.budget?`\n・宿の予算:1人1泊${(+S.budget).toLocaleString()}円まで`:''}\n・気になる場所:${T.L.join('、')}${S.likes.find(l=>l.best)?`(本命:${S.likes.find(l=>l.best).area})`:''}\n・共通点:${T.pos.map(x=>x.t).join('、')}${T.neg.length?`\n・あまり選ばなかった:${T.neg.join('、')}`:''}\n・地方:${rg}`;
  window._memo=PR.guide+'\n'+memo+'\n'+PR.final;
- return `<div class="trend"><h3>あなたの傾向</h3>${P}${Ng}<div class="memo">${memo.replace(/\\n/g,'<br>')}</div><p class="hint" style="margin:8px 0 0">コピーすると、このメモに「2〜3パターンの計画を出して、好みを聞きながら直していく」頼み方が付きます。自分のGPTに貼るだけでOK。</p><button class="copy" id="memoCp">AIに計画を頼む文をコピー</button>${S.days!=="日帰り"?'<button class="primary" id="museCp" style="margin-top:8px">Museで宿の空きを調べる文をコピー</button>':""}<button class="primary" id="mkTrip" style="margin-top:8px">旅のノートで旅行を作る</button><p class="hint" style="margin-top:6px">AIの答え(コピーしたデータ)は、作った旅行の画面で貼り付けて取り込めます</p></div>`}
+ return `<div class="trend"><h3>あなたの傾向</h3>${P}${Ng}<div class="memo">${memo.replace(/\\n/g,'<br>')}</div><p class="hint" style="margin:8px 0 0">コピーすると、このメモに「2〜3パターンの計画を出して、好みを聞きながら直していく」頼み方が付きます。自分のGPTに貼るだけでOK。</p><button class="primary" id="memoCp">AIに計画を頼む文をコピー</button>${S.days!=="日帰り"?'<button class="ghost" id="museCp" style="margin-top:8px">Museで宿の空きを調べる文をコピー</button>':""}<button class="primary" id="mkTrip" style="margin-top:8px">旅のノートで旅行を作る</button><p class="hint" style="margin-top:6px">AIの答え(コピーしたデータ)は、作った旅行の画面で貼り付けて取り込めます</p></div>`}
 function go(v,push=true){if(push&&st.length&&st[st.length-1]!==v)st.push(v);else if(!st.length)st.push(v);render()}
 function back(){st.pop();render()}
 $('#back').onclick=back;$('#likesBtn').onclick=()=>go('likes');
 function cnt(pref){return S.likes.filter(l=>l.pref===pref).length}
-function render(){const v=st[st.length-1];$('#back').hidden=st.length<2;$('#bar').hidden=v==='q'||v==='likes';$('#likeN').textContent=S.likes.length;
+function render(){const v=st[st.length-1];$('#back').hidden=st.length<2;{const ba=document.querySelector('.backapp');if(ba)ba.hidden=st.length>=2}$('#bar').hidden=v==='q'||v==='likes';$('#likeN').textContent=S.likes.length;
  const m=$('#main');window.scrollTo(0,0);
  if(v==='q'){$('#title').textContent='行き先さがし';$('#crumb').textContent='';
   const ch=(k,arr)=>arr.map(x=>`<button class="chip${S[k]===x?' on':''}" data-k="${k}" data-v="${x}">${x}</button>`).join('');
