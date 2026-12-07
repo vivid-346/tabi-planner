@@ -1181,7 +1181,7 @@ body{background:#fffdf8!important;color:var(--ink)!important}.bar{background:#ff
 
 .blue-utilities{display:flex;align-items:flex-start;gap:8px;position:relative}.blue-utilities>.blue-tools{flex:1;min-width:0}.blue-utilities>.mwrap{position:relative;flex:none;align-self:flex-start}.blue-utilities>.mwrap .menu{min-width:220px;right:0;z-index:30}.blue-utilities .tools{grid-template-columns:repeat(2,minmax(0,1fr))!important}.blue-utilities .tool,.blue-utilities .tt{min-width:0}.blue-utilities .tool .tt b{white-space:normal;overflow-wrap:anywhere}
 .blue-travel-now .h2wx2{color:#102954!important;background:#fff!important;border:1px solid #dce7f7!important;box-shadow:none!important}.blue-travel-now .h2wx2 .i .li{color:#0759e8!important}.blue-travel-now .h2done{color:#0759e8!important;background:#fff!important;border:1px solid #dce7f7;border-radius:12px;padding:8px 12px}.blue-travel-now .h2body{display:flex;flex-direction:column;gap:8px}.blue-travel-now .h2go{border:0;border-radius:12px;padding:10px 16px;min-height:44px;text-align:center;text-decoration:none;font-weight:700}.airecover>summary{min-height:44px;padding:10px 0;cursor:pointer}.airecover .row{flex-wrap:wrap;gap:8px}.airecover a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center;min-height:44px}
-.sagasu-go{display:block;text-align:center;text-decoration:none;padding:12px 16px}.sagasu-go small{font-size:12px;color:var(--muted);margin-top:2px}
+.tripask{display:flex;flex-direction:column;gap:12px}.sagasu-go{display:block!important;width:100%;text-align:center;text-decoration:none;padding:12px 16px}.sagasu-go small{display:block;font-size:12px;font-weight:400;margin-top:2px;opacity:.85}
 </style>
 
 <header class="bar"><div class="in" id="bar"></div></header>
@@ -1574,7 +1574,6 @@ function tripsView(){if(S.about)return aboutView();if(S.imp)return importView();
   if(S.tripForm)return tripForm();
   return `${list.length?`<div class="trips">${list.map((t,i)=>`<button class="trip" data-a="open" data-id="${t.id}" style="--tc:${dayColor(i+1)}"><span class="band"></span>${(()=>{const p=tripPhoto(t),n=daysLeft(t);return `<span class="cover"${p?` style="background-image:url('${esc(phSrc(p.photo.u)).replace(/'/g,"%27")}')"`:""}>${n!=null?`<span class="cd2">あと<b>${n}</b>日</span>`:""}</span>`})()}<span class="in"><span class="sub">${t.start?`${t.start.replace(/-/g,".")} 〜 ${md(t.end)}`:""}</span><h3>${esc(t.title)}</h3>${daysLeft(t)!=null?"":`<span class="cd">${countdown(t)}</span>`}<span class="sub">予定 ${Object.keys(t.items||{}).length}件 ・ 行きたい場所 ${Object.keys(t.spots||{}).length}か所</span></span></button>`).join("")}</div>`
    :`<div class="empty"><b>まだ旅行がありません</b><span>行き先と日にちを選んで、旅の準備をはじめましょう。日程・場所・持ち物・割り勘をまとめられます。</span><button class="btn" data-a="sample">見本の旅行を見る（京都 1泊2日）</button></div>`}
-   <a class="btn big sagasu-go" href="sagasu.html">行き先をさがす<small style="display:block;font-weight:400">写真をスワイプして、行きたい場所を見つける</small></a>
    <button class="btn fill big" data-a="newTrip">＋ 新しい旅行を作る</button>
    ${list.length&&!list.some(t=>t.sample)?`<button class="ib" data-a="sample" style="align-self:center">見本の旅行を見る</button>`:""}
    ${codeOutBox()}
@@ -1621,7 +1620,11 @@ function shiftBooking(b,n){const o={...b};for(const k of ["date","adate","in","o
 /* 旅行の日付の外に残った予定（日にちを変えたとき）を見えるようにして、日にちを選んで戻せるようにする */
 function orphanBox(t){const ds=dates(t),set=new Set(ds);const os=Object.entries(t.items||{}).filter(([k,x])=>!x.fix&&!set.has(x.date)).map(([id,x])=>({id,...x})).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));if(!os.length)return "";
   return `<section class="card form" id="orphanBox"><h3 style="font-size:17px">旅行の日付の外にある予定（${os.length}件）</h3><p class="sub">旅行の日にちを変えたので、日程に表示されていません。入れる日を選んで「移す」を押してください。</p>${os.map(x=>`<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span style="flex:1 1 160px">${esc(md(x.date))} ${esc(x.time||"")} ${esc(x.title)}</span><select id="orph_${x.id}" aria-label="移す日">${ds.map((d,k)=>`<option value="${d}">${k+1}日目 ${md(d)}</option>`).join("")}</select><button class="btn" data-a="orphanMove" data-id="${x.id}">移す</button><button class="btn" data-a="orphanDel" data-id="${x.id}">消す</button></div>`).join("")}</section>`}
-function tripForm(){const ed=S.tripForm==="edit";const t=ed?T():{title:"",start:"",end:"",people:"",dest:"",from:DB.home||""};if(!S.bk)S.bk=ed&&typeof fixedList==="function"?fixedList(t).map(b=>({...b})):[];
+function tripAsk(){return `<section class="card form tripask"><h2 style="font-size:20px">行き先は決まっていますか？</h2>
+   <a class="btn fill big sagasu-go" href="sagasu.html">まだ決まっていない<small>写真をスワイプして、行きたい場所を見つける</small></a>
+   <button class="btn big sagasu-go" type="button" data-a="tripAskKnown">決まっている<small>行き先と日にちを入力する</small></button>
+   <button class="ib" type="button" data-a="cancel" style="align-self:center">やめる</button></section>`}
+function tripForm(){if(S.tripForm==="ask")return tripAsk();const ed=S.tripForm==="edit";const t=ed?T():{title:"",start:"",end:"",people:"",dest:"",from:DB.home||""};if(!S.bk)S.bk=ed&&typeof fixedList==="function"?fixedList(t).map(b=>({...b})):[];
   return `<form class="card form" id="tripForm"><h2 style="font-size:20px">${S.tripForm==="edit"?"旅行の設定":"新しい旅行"}</h2>
    <p>行き先と日にちだけで作れます。ほかはあとから決められます。</p><div class="field"><label for="tf_dest">行き先（必須）</label><input type="text" id="tf_dest" maxlength="40" ${ed?"":"required"} value="${esc(t.dest||"")}" placeholder="例：沖縄本島、京都、北海道の道東">${ed?"":`<span class="sub">入れると、作ったあとにAIで日程と行きたい場所の候補をまとめて作れます</span>`}</div>
    <div class="two"><div class="field"><label for="tf_start">出発日</label><input type="date" id="tf_start" required value="${esc(t.start)}"></div><div class="field"><label for="tf_end">帰る日</label><input type="date" id="tf_end" required value="${esc(t.end)}"></div></div>${ed&&(Object.keys(t.items||{}).length||Object.keys(t.fixed||{}).length)?`<label class="row" style="gap:8px;align-items:center"><input type="checkbox" id="tf_shift" checked style="width:18px;height:18px">出発日を変えたら、予定・予約・お金の記録の日にちも同じ日数ずらす</label>`:""}
@@ -2812,7 +2815,8 @@ ${aiCopyRules()}
       if(type==="hotel"){nb.in=st;nb.out=en&&en>st?en:""}else nb.date=S.bk.some(x=>x.type!=="hotel")?en:st;S.bk.push(nb);if($("bkList"))$("bkList").innerHTML=bkRows();break}
     case"bkDel":bkRead();(S.bk||[]).splice(+b.dataset.i,1);if($("bkList"))$("bkList").innerHTML=bkRows();break;
     case"tripBudget":if($("tf_budget")){$("tf_budget").value=b.dataset.value||"";$("tf_budget").focus()}break;
-   case"newTrip":S.tripForm="new";S.bk=null;draw();$("tf_dest")?.focus();break;
+   case"newTrip":S.tripForm="ask";S.bk=null;draw();window.scrollTo(0,0);break;
+   case"tripAskKnown":S.tripForm="new";S.bk=null;draw();$("tf_dest")?.focus();break;
    case"sample":openSample();break;
    case"open":if(S.cg&&S.cg.step!=="idle"&&S.cg.tid!==id)S.cg={step:"idle"};S.tid=id;S.tab="plan";S.vb=null;S.sel=null;S.mapDay=0;draw();window.scrollTo(0,0);break;
    case"home":S.print=false;S.ai=null;S.codeOut=null;S.imp=null;S.tid=null;S.edit=null;S.pick=null;S.draft=null;draw();window.scrollTo(0,0);break;
