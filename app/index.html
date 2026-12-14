@@ -1575,10 +1575,10 @@ function tripsView(){if(S.about)return aboutView();if(S.imp)return importView();
   return `${list.length?`<div class="trips">${list.map((t,i)=>`<button class="trip" data-a="open" data-id="${t.id}" style="--tc:${dayColor(i+1)}"><span class="band"></span>${(()=>{const p=tripPhoto(t),n=daysLeft(t);return `<span class="cover"${p?` style="background-image:url('${esc(phSrc(p.photo.u)).replace(/'/g,"%27")}')"`:""}>${n!=null?`<span class="cd2">あと<b>${n}</b>日</span>`:""}</span>`})()}<span class="in"><span class="sub">${t.start?`${t.start.replace(/-/g,".")} 〜 ${md(t.end)}`:""}</span><h3>${esc(t.title)}</h3>${daysLeft(t)!=null?"":`<span class="cd">${countdown(t)}</span>`}<span class="sub">予定 ${Object.keys(t.items||{}).length}件 ・ 行きたい場所 ${Object.keys(t.spots||{}).length}か所</span></span></button>`).join("")}</div>`
    :`<div class="empty"><b>まだ旅行がありません</b><span>行き先と日にちを選んで、旅の準備をはじめましょう。日程・場所・持ち物・割り勘をまとめられます。</span><button class="btn" data-a="sample">見本の旅行を見る（京都 1泊2日）</button></div>`}
    <button class="btn fill big" data-a="newTrip">＋ 新しい旅行を作る</button>
-    <button class="btn big" data-a="aiNew">AIで決めた旅程を貼り付ける</button>
+
    ${list.length&&!list.some(t=>t.sample)?`<button class="ib" data-a="sample" style="align-self:center">見本の旅行を見る</button>`:""}
    ${codeOutBox()}
-   <div class="ios-home-actions"><button class="btn" data-a="impOpen">受け取った旅行を取り込む</button>${list.length?`<button class="btn" data-a="backup">すべての旅行をバックアップ</button>`:""}</div>
+   <div class="ios-home-actions"><button class="btn" data-a="aiNew">旅程を貼り付ける</button>${list.length?`<button class="btn" data-a="backup">すべての旅行をバックアップ</button>`:""}</div>
    <p class="sub">データはこの端末の中に保存され、電波がなくても見られます。機種変更の前には「バックアップ」でコードを保存しておいてください。</p>
    <button class="ib" data-a="about" style="align-self:center">このアプリについて・プライバシー</button>`;
 }
@@ -1623,13 +1623,14 @@ function orphanBox(t){const ds=dates(t),set=new Set(ds);const os=Object.entries(
   return `<section class="card form" id="orphanBox"><h3 style="font-size:17px">旅行の日付の外にある予定（${os.length}件）</h3><p class="sub">旅行の日にちを変えたので、日程に表示されていません。入れる日を選んで「移す」を押してください。</p>${os.map(x=>`<div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span style="flex:1 1 160px">${esc(md(x.date))} ${esc(x.time||"")} ${esc(x.title)}</span><select id="orph_${x.id}" aria-label="移す日">${ds.map((d,k)=>`<option value="${d}">${k+1}日目 ${md(d)}</option>`).join("")}</select><button class="btn" data-a="orphanMove" data-id="${x.id}">移す</button><button class="btn" data-a="orphanDel" data-id="${x.id}">消す</button></div>`).join("")}</section>`}
 /* AIで決めた旅程を貼って、そのまま新しい旅行を作る */
 function aiNewView(){const a=S.aiNew||{};return `<section class="card form"><h2 style="font-size:20px">AIで決めた旅程を貼り付ける</h2>
-   <p>ChatGPTやClaudeで決めた旅程の答えを、まるごとコピーして貼ってください。日付と行き先を読み取って、新しい旅行を作ります。</p>
+   <p>ChatGPTやClaudeで決めた旅程の答えを、まるごとコピーして貼ってください。日付と行き先を読み取って、新しい旅行を作ります。友達から受け取った旅行のコードも、ここに貼れば取り込めます。</p>
    <div class="field"><label for="an_text">AIの答え</label><textarea id="an_text" rows="7" placeholder="AIの答えをここに貼る">${esc(a.text||"")}</textarea></div>
    <div class="field"><label for="an_people">人数</label><input type="number" id="an_people" min="1" max="50" inputmode="numeric" value="${esc(a.people||"")}" placeholder="例：3"></div>
    <div class="row"><button class="btn fill big" type="button" data-a="aiNewGo">読み込んで旅行を作る</button><button class="btn" type="button" data-a="aiNewCancel">やめる</button></div></section>`}
 function aiNewDest(raw){const bad=/空港|機内|乗り継ぎ|帰国|出発/;const c={};((raw.days||[]).length>=3?raw.days.slice(1,-1):(raw.days||[])).forEach(d=>String(d&&d.area||"").split(/[・、,／/→]/).map(x=>x.trim()).filter(x=>x&&!bad.test(x)).forEach(x=>c[x]=(c[x]||0)+1));
   const top=Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,3).map(x=>x[0]);return String(raw.title||raw.dest||top.join("・")||"AIで決めた旅").slice(0,40)}
-function aiNewGo(){const text=$("an_text")?.value||"",pp=$("an_people")?.value||"";S.aiNew={text,people:pp};let raw=null;try{raw=pickJSON(text)}catch(e){}
+function aiNewGo(){const text=$("an_text")?.value||"",pp=$("an_people")?.value||"";
+  if(text.trim()&&!text.includes("{")){S.aiNew=null;S.imp={text};draw();const ta=$("imp_text");if(ta)ta.value=text;document.querySelector('[data-a="impRead"]')?.click();return}S.aiNew={text,people:pp};let raw=null;try{raw=pickJSON(text)}catch(e){}
   const ds=(raw&&Array.isArray(raw.days)?raw.days:[]).map(d=>String(d&&d.date||"")).filter(x=>/^\d{4}-\d\d-\d\d$/.test(x)).sort();
   if(!ds.length){toast("旅程の日付が読み取れませんでした。AIの答えを { から } までまるごとコピーしてください");return}
   const dest=aiNewDest(raw),id=uid(),people=Number.isInteger(+pp)&&+pp>0&&+pp<=50?String(+pp):"";
