@@ -22,3 +22,6 @@ fs.mkdirSync(path.join(root,"www/vendor"),{recursive:true});
 for(const f of ["maplibre-gl.js","maplibre-gl.css"])fs.copyFileSync(path.join(root,"node_modules/maplibre-gl/dist",f),path.join(root,"www/vendor",f));
 console.log("www/index.html を作りました",Math.round(fs.statSync(path.join(root,"www/index.html")).size/1024),"KB");
 for(const f of ["sw.js","manifest.webmanifest","apple-touch-icon.png","icon-192.png","icon-512.png"])if(fs.existsSync(path.join(root,f)))fs.copyFileSync(path.join(root,f),path.join(root,"www",f));
+/* 行き先をさがす（別ページ）と、その写真 */
+fs.copyFileSync(path.join(root,"sagasu.html"),path.join(root,"www/sagasu.html"));
+fs.cpSync(path.join(root,"sagasu"),path.join(root,"www/sagasu"),{recursive:true});
