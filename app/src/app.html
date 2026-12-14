@@ -1228,14 +1228,14 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(DB));schedNotif();re
 /* ===== 場所の写真（Wikipedia → Wikimedia Commons）。送るのは場所の名前だけ ===== */
 const photoOn=()=>DB.photos!==false;
 async function wapi(host,q){let last;for(let attempt=0;attempt<2;attempt++){const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),10000);try{const r=await fetch(`https://${host}/w/api.php?`+new URLSearchParams({format:"json",formatversion:"2",origin:"*",...q}),{signal:ctl.signal});if(!r.ok)throw new Error("net");const data=await r.json();if(data.error||!data.query)throw new Error("api");return data}catch(e){last=e}finally{clearTimeout(timer)}}throw last}
-const okFile=f=>/\.(jpe?g|png|webp)$/i.test(f||"")&&!/logo|locator|location|map|emblem|flag|icon|seal|symbol|diagram|plan\b|\bISS\d|aerial|satellite|gsi|空中写真|航空写真|衛星|ロゴ|地図|位置図|紋章|旗/i.test(f||"");
+const okFile=f=>/\.(jpe?g|png|webp)$/i.test(f||"")&&!/logo|locator|location|map|emblem|flag|icon|seal|symbol|diagram|plan\b|\bISS\d|aerial|satellite|gsi|collage|montage|from[ _]flight|panorama|空中写真|航空写真|空撮|コラージュ|衛星|ロゴ|地図|位置図|紋章|旗/i.test(f||"");
 const freeLic=l=>/^(CC0|CC BY|Public domain|PD)/i.test(l||"");
 const plain=h=>new DOMParser().parseFromString(String(h||""),"text/html").body.textContent.replace(/\s+/g," ").trim();
 async function pickFile(files){if(!files.length)return null;
-  const r=await wapi("commons.wikimedia.org",{action:"query",titles:files.slice(0,6).join("|"),prop:"imageinfo",iiprop:"url|extmetadata",iiurlwidth:"800",iiextmetadatafilter:"LicenseShortName|Artist"});
+  const r=await wapi("commons.wikimedia.org",{action:"query",titles:files.slice(0,6).join("|"),prop:"imageinfo",iiprop:"url|size|extmetadata",iiurlwidth:"800",iiextmetadatafilter:"LicenseShortName|Artist"});
   const map=new Map((r.query?.normalized||[]).map(n=>[n.from,n.to]));
   for(const f of files){const pg=(r.query?.pages||[]).find(x=>x.title===(map.get(f)||f.replace(/_/g," ")));const ii=pg?.imageinfo?.[0];if(!ii)continue;
-    const lic=ii.extmetadata?.LicenseShortName?.value||"";const u=ii.thumburl||ii.url||"";if(!freeLic(lic)||!/^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(u))continue;
+    if(ii.width&&ii.height&&ii.height>ii.width*1.05)continue;const lic=ii.extmetadata?.LicenseShortName?.value||"";const u=ii.thumburl||ii.url||"";if(!freeLic(lic)||!/^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(u))continue;
     return {u,by:(plain(ii.extmetadata?.Artist?.value)||"作者不明").slice(0,80),lic:lic.slice(0,40),pg:/^https:\/\/commons\.wikimedia\.org\//.test(ii.descriptionurl||"")?ii.descriptionurl:""}}
   return null}
 /* 1. ウィキペディアの記事の代表写真 → 2. Commons で名前を検索。ロゴ・地図・自由に使えない写真は使わない
@@ -1247,13 +1247,20 @@ function chainPhotoUnknown(s){return /スタバ|スターバックス|starbucks/
 function spotPhoto(s){return s?.photo?.u&&(!chainPhotoUnknown(s)||s.photo.own)?s.photo:null}
 function placeQuery(name){return String(name||"").replace(/スタバ/g,"スターバックス")}
 function chainBranchMatches(name,region,label){if(!chainPhotoUnknown({name}))return true;const detail=placeQuery(name).replace(/スターバックス(?:コーヒー)?|starbucks/ig,"").replace(region||"","").trim();const terms=detail.split(/\s+/).map(squash).filter(Boolean);return terms.every(k=>squash(label).includes(k))}
+function noPhotoSpot(s){return /空港|駅$|駅（|市内$|市中心|中心部$|ターミナル|乗り場|バス停/.test(s?.name||"")||/airport|railway station|train station|city cent(re|er)|downtown/i.test(s?.en||"")}
+const abroad=s=>s&&s.lat!=null&&s.lon!=null&&(s.lat<20||s.lat>46||s.lon<122||s.lon>154);
+async function enPhoto(s){if(!s.en)return null;const r=await wapi("en.wikipedia.org",{action:"query",titles:s.en,redirects:"1",prop:"pageimages|pageprops",ppprop:"disambiguation",piprop:"name",pilicense:"free"});
+  const pg=r.query?.pages?.[0];if(!pg||pg.missing||(pg.pageprops&&"disambiguation" in pg.pageprops))return null;return okFile(pg.pageimage)?await pickFile(["File:"+pg.pageimage]):null}
 async function findPhoto(s){
-  if(chainPhotoUnknown(s))return null;
+  if(chainPhotoUnknown(s)||noPhotoSpot(s))return null;
+  if(s.pfile&&okFile(s.pfile)){const x=await pickFile(["File:"+s.pfile]);if(x)return x}
+  if(abroad(s)){const x=await enPhoto(s);if(x)return x}
   const tries=[];if(s.wiki)tries.push([s.wiki,true]);if(s.name&&s.name!==s.wiki)tries.push([s.name,false]);
   for(const [title,trusted] of tries){if(trusted&&!squash(s.name).includes(squash(title)))continue;const r=await wapi("ja.wikipedia.org",{action:"query",titles:title,redirects:"1",prop:"pageimages|pageprops",ppprop:"disambiguation",piprop:"name",pilicense:"free"});
     const pg=r.query?.pages?.[0];if(!pg||pg.missing)continue;if(pg.pageprops&&"disambiguation" in pg.pageprops)continue;
     if(!trusted&&squash(pg.title)!==squash(title))continue;
     if(okFile(pg.pageimage)){const x=await pickFile(["File:"+pg.pageimage]);if(x)return x}if(trusted)break}
+  if(!abroad(s)){const x=await enPhoto(s);if(x)return x}
   for(const nm of [s.name,s.en].filter(Boolean)){const key=squash(nm);if(key.length<3||(s.cat==="food"&&key.length<5))continue;
     const r=await wapi("commons.wikimedia.org",{action:"query",list:"search",srsearch:nm+" filetype:bitmap",srnamespace:"6",srlimit:"8"});
     const x=await pickFile((r.query?.search||[]).map(x=>x.title).filter(t=>okFile(t)&&squash(t).includes(key)));if(x)return x}
@@ -1786,7 +1793,7 @@ ${t.move==="owncar"?"- 自家用車で移動する。レンタカーの予約・
 - 変えない日も含めて、全部の日の予定を返す
 - 出典・リンクは入れない。返事のデータは下の形の JSON にする
 ${aiCopyRules()}
-{"message":["変えた点を短く（3〜5個）"],"days":[{"date":"YYYY-MM-DD","area":"その日のエリア","items":[{"time":"HH:MM","arrive":"HH:MM（移動のときだけ）","kind":"move | see | food | stay | other","title":"予定の内容","note":"ひとこと（30字くらい）","spot":"場所の名前（行きたい場所の予定のとき）"}]}],"spots":[{"name":"新しく加えた場所の名前","area":"エリア","category":"see | food | shop | nature | activity | view | cafe","note":"おすすめの理由（60字くらい）","wiki":"日本語版ウィキペディアの記事名（なければ空文字）","name_en":"英語の名前","fee":"料金の目安","lat":0.0,"lon":0.0,"booking":false,"minutes":60,"rain_ok":false}]}`}
+{"message":["変えた点を短く（3〜5個）"],"days":[{"date":"YYYY-MM-DD","area":"その日のエリア","items":[{"time":"HH:MM","arrive":"HH:MM（移動のときだけ）","kind":"move | see | food | stay | other","title":"予定の内容","note":"ひとこと（30字くらい）","spot":"場所の名前（行きたい場所の予定のとき）"}]}],"spots":[{"name":"新しく加えた場所の名前","area":"エリア","category":"see | food | shop | nature | activity | view | cafe","note":"おすすめの理由（60字くらい）","wiki":"日本語版ウィキペディアの記事名（なければ空文字）","photo":"Wikimedia Commonsに実在する、その場所の景色が分かる横長の写真のファイル名（例：Rialto Bridge at sunset.jpg。確かでなければ空文字。空港・駅・街の中心には不要）","name_en":"英語の名前","fee":"料金の目安","lat":0.0,"lon":0.0,"booking":false,"minutes":60,"rain_ok":false}]}`}
 /* AI相談の書きかけの相談文は旅行ごとに持つ（別の旅行に混ざらない）。保存はしない画面内の下書き */
 const cgDraftGet=tid=>(S.cgDrafts&&tid&&S.cgDrafts[tid])||"";
 function cgDraftSet(tid,v){if(!tid)return;S.cgDrafts=S.cgDrafts||{};if(v)S.cgDrafts[tid]=String(v).slice(0,300);else delete S.cgDrafts[tid]}
@@ -2574,7 +2581,7 @@ function aiCheck(t,raw,kind){const ds=dates(t);const warn=[];const out={spots:[]
   if(kind==="plan")out.costs=aiCostCheck(raw.costs,warn);const exist=new Map(spots(t).map(s=>[normName(s.name),s.id]));const seen=new Set();
   (Array.isArray(raw.spots)?raw.spots:[]).slice(0,60).forEach(r=>{const name=str(r&&r.name,60);if(!name)return;const k=normName(name);if(seen.has(k))return;seen.add(k);
     let lat=+r.lat,lon=+r.lon;if(!(isFinite(lat)&&isFinite(lon))||Math.abs(lat)>90||Math.abs(lon)>180||(lat===0&&lon===0)){lat=null;lon=null}
-    out.spots.push({name,dup:exist.has(k),wiki:str(r.wiki,80),en:str(r.name_en,80),area:str(r.area,30),cat:CATS[r.category]?r.category:"see",note:str(r.note,300),fee:typeof r.fee==="string"&&r.fee.length>300?"未確認："+str(r.fee,290):str(r.fee,300),lat,lon,book:!!r.booking,minutes:+r.minutes>0?Math.min(600,Math.round(+r.minutes)):null,rain:!!r.rain_ok,insta:/^https:\/\/(www\.)?instagram\.com\/[A-Za-z0-9_.\/-]+$/.test(String(r.insta||""))?String(r.insta).slice(0,200):""})});
+    out.spots.push({name,dup:exist.has(k),wiki:str(r.wiki,80),en:str(r.name_en,80),area:str(r.area,30),cat:CATS[r.category]?r.category:"see",note:str(r.note,300),fee:typeof r.fee==="string"&&r.fee.length>300?"未確認："+str(r.fee,290):str(r.fee,300),lat,lon,book:!!r.booking,minutes:+r.minutes>0?Math.min(600,Math.round(+r.minutes)):null,rain:!!r.rain_ok,pfile:str(String(r&&r.photo||"").replace(/^(File|ファイル):/i,"").trim(),200),insta:/^https:\/\/(www\.)?instagram\.com\/[A-Za-z0-9_.\/-]+$/.test(String(r.insta||""))?String(r.insta).slice(0,200):""})});
   if(kind==="plan"){let invalid=0,reversed=0;for(const day of Array.isArray(raw.days)?raw.days:[])for(const x of Array.isArray(day?.items)?day.items:[]){if(!x||typeof x!=='object')continue;if((x.time&&!okTime(x.time))||(x.arrive&&!okTime(x.arrive)))invalid++;if(x.kind==='move'&&okTime(x.time)&&okTime(x.arrive)&&timeKey(okTime(x.arrive))<=timeKey(okTime(x.time)))reversed++}if(invalid)warn.push(`形式が正しくない時刻が${invalid}件あり、未定として扱います。取り込み後に確認してください`);if(reversed)warn.push(`到着が出発以前の移動が${reversed}件あります。翌日到着の場合も含め、到着日と時刻を確認してください`)}
   if(kind==="plan")(Array.isArray(raw.days)?raw.days:[]).forEach(d=>{const date=str(d&&d.date,10);if(!ds.includes(date)){if(date)warn.push(`${date} は旅行の日にちの外なので入れません`);return}
     const incoming=(Array.isArray(d.items)?d.items:[]).slice(0,30).map(x=>({time:okTime(x&&x.time),arrive:okTime(x&&x.arrive),kind:KINDS[x&&x.kind]?x.kind:"other",title:str(x&&x.title,60),note:aiTimeNote(x,str(x&&x.note,140),warn),spotName:str(x&&x.spot,60),alts:(Array.isArray(x&&x.alts)?x.alts:[]).slice(0,4).map(a=>str(a,60)).filter(Boolean)})).filter(x=>x.title).map(x=>{if(x.kind==='move'&&x.time&&x.arrive&&timeKey(x.arrive)<=timeKey(x.time)){const arrival=x.arrive;x.arrive='';x.flag=true;const hint='【到着日・時刻を確認：'+x.time+'発→'+arrival+'着】';x.note=aiNoteHint(x.note,x.note.length+hint.length<=160?hint:'【到着要確認：'+arrival+'】',warn)}return x});
@@ -2622,7 +2629,7 @@ async function autoLocate(tid,ids){const t=DB.trips[tid];if(!t||!ids.length||nav
   if(save()){toast(`${n}か所の位置を自動で入れました`+(todo.length>n?`（${todo.length-n}か所は地図で置いてください）`:""));if(S.tid===tid)draw()}}
 function aiApply(c,mode){if(S.ai?.kind==="cost"){const o=S.ai.o;return change("予測を更新しました",t=>{t.from=String(o.from||"").trim().slice(0,30);t.people=Number.isInteger(+o.people)&&+o.people>0&&+o.people<=50?+o.people:t.people;const cp=cleanCosts(t.costPlan);t.costPlan={...cp,facilityAuto:c.costs?.other?false:cp.facilityAuto,routeChanged:c.costs?.transport?false:cp.routeChanged,forecast:aiCostForecast(t,cp,c.costs,String(o.move||'').slice(0,30)),method:String(o.move||'').slice(0,30),transportScope:costTransportScope(t),routeScope:costScope(t,true,false),scope:costScope(t,true)};})}c=aiPrepare(T(),c,mode);GEO_NEW=[];const _tid=S.tid;const _ok=change(`${c.updates?.length&&!c.nItems?"到着時刻を補いました":`AIの${c.nItems?"プラン":"候補"}を取り込みました`}`,t=>{t.spots=t.spots||{};t.items=t.items||{};t.dayInfo=t.dayInfo||{};for(const u of c.updates||[])if(t.items[u.id]&&!t.items[u.id].arrive)t.items[u.id].arrive=u.arrive;for(const id of c.overlaps||[])if(t.items[id]){t.items[id].flag=true;const hint='【要確認：移動の到着時刻と重なっています】';if(!(t.items[id].note||'').includes(hint))t.items[id].note=hint+(t.items[id].note||'')}
   const ids=new Map(spots(t).map(s=>[normName(s.name),s.id]));
-  c.spots.forEach((s,i)=>{if(s.dup)return;const id=uid()+i;if(s.lat==null)GEO_NEW.push(id);t.spots[id]={name:s.name,wiki:s.wiki||"",en:s.en||"",area:s.area,cat:s.cat,note:s.note+(s.rain?"（雨の日もOK）":""),rain:!!s.rain,fee:s.fee,url:"",lat:s.lat,lon:s.lon,book:s.book,minutes:s.minutes,ai:true,created:Date.now()+i};ids.set(normName(s.name),id)});
+  c.spots.forEach((s,i)=>{if(s.dup)return;const id=uid()+i;if(s.lat==null)GEO_NEW.push(id);t.spots[id]={name:s.name,wiki:s.wiki||"",en:s.en||"",pfile:s.pfile||"",area:s.area,cat:s.cat,note:s.note+(s.rain?"（雨の日もOK）":""),rain:!!s.rain,fee:s.fee,url:"",lat:s.lat,lon:s.lon,book:s.book,minutes:s.minutes,ai:true,created:Date.now()+i};ids.set(normName(s.name),id)});
   /* 日程に出てくるのに候補の一覧にない場所は、候補として足す（写真を付けるため） */
   if(c.nItems)Object.values(c.days).flat().forEach((x,i)=>{if(x.spotName&&!ids.has(normName(x.spotName))&&x.kind!=="move"&&x.kind!=="stay"){const id=uid()+"x"+i;t.spots[id]={name:x.spotName,wiki:"",en:"",area:"",cat:x.kind==="food"?"food":"see",note:x.note||"",fee:"",url:"",lat:null,lon:null,book:false,minutes:null,ai:true,created:Date.now()+100+i};ids.set(normName(x.spotName),id)}});
   if(c.nItems){if(mode==="replace")for(const k of Object.keys(t.items))if(!t.items[k].fix)delete t.items[k];if(mode==="days"){const dd=new Set(Object.keys(c.days));for(const k of Object.keys(t.items))if(dd.has(t.items[k].date)&&!t.items[k].fix)delete t.items[k]}
@@ -2830,7 +2837,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-a]")
    case"aiCont":{const c=S.ai.c;const names=c.spots.map(x=>x.name).join("、");const pr=`さっきの答えは途中で切れてしまいました。まだ出していない「行きたい場所の候補」だけを、次の形の JSON で返してください。説明文・出典・リンクは付けないでください。
 ${aiCopyRules()}
 すでに出した場所：${names}
-{"spots":[{"name":"場所の名前","area":"エリア","category":"see | food | shop | nature | activity | view | cafe","note":"おすすめの理由（60字くらい）","wiki":"日本語版ウィキペディアの記事名（なければ空文字）","name_en":"英語の名前","fee":"料金の目安","lat":0.0,"lon":0.0,"booking":false,"minutes":60,"rain_ok":false}]}`;
+{"spots":[{"name":"場所の名前","area":"エリア","category":"see | food | shop | nature | activity | view | cafe","note":"おすすめの理由（60字くらい）","wiki":"日本語版ウィキペディアの記事名（なければ空文字）","photo":"Wikimedia Commonsに実在する、その場所の景色が分かる横長の写真のファイル名（例：Rialto Bridge at sunset.jpg。確かでなければ空文字。空港・駅・街の中心には不要）","name_en":"英語の名前","fee":"料金の目安","lat":0.0,"lon":0.0,"booking":false,"minutes":60,"rain_ok":false}]}`;
      try{await navigator.clipboard.writeText(pr);S.ai.contNext=true;toast("続きを頼む文をコピーしました。同じAIのチャットに貼って送ってください")}catch(e){S.ai.paste=pr;S.ai.manual=true;draw();toast("下の欄の文をコピーして、AIに送ってください")}break}
    case"aiApply":{aiReadForm();const c=S.ai.c,k=S.ai.kind;if(aiApply(c,S.ai.o.mode)){
      if(c.cut&&S.ai.contNext){const sent=S.ai.sent||DB.lastAI;S.ai={kind:"more",step:"form",o:{...aiDefaults(T()),count:10},sent,cont:true};draw();window.scrollTo(0,0);fillPhotos(S.tid);toast("取り込みました。続きの答えをコピーしたら「読み込む」を押してください");break}
