@@ -1228,14 +1228,14 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(DB));schedNotif();re
 /* ===== 場所の写真（Wikipedia → Wikimedia Commons）。送るのは場所の名前だけ ===== */
 const photoOn=()=>DB.photos!==false;
 async function wapi(host,q){let last;for(let attempt=0;attempt<2;attempt++){const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),10000);try{const r=await fetch(`https://${host}/w/api.php?`+new URLSearchParams({format:"json",formatversion:"2",origin:"*",...q}),{signal:ctl.signal});if(!r.ok)throw new Error("net");const data=await r.json();if(data.error||!data.query)throw new Error("api");return data}catch(e){last=e}finally{clearTimeout(timer)}}throw last}
-const okFile=f=>/\.(jpe?g|png|webp)$/i.test(f||"")&&!/logo|locator|location|map|emblem|flag|icon|seal|symbol|diagram|plan\b|\bISS\d|aerial|satellite|gsi|空中写真|航空写真|衛星|ロゴ|地図|位置図|紋章|旗/i.test(f||"");
+const okFile=f=>/\.(jpe?g|png|webp)$/i.test(f||"")&&!/logo|locator|location|map|emblem|flag|icon|seal|symbol|diagram|plan\b|\bISS\d|aerial|satellite|gsi|collage|montage|from[ _]flight|panorama|空中写真|航空写真|空撮|コラージュ|衛星|ロゴ|地図|位置図|紋章|旗/i.test(f||"");
 const freeLic=l=>/^(CC0|CC BY|Public domain|PD)/i.test(l||"");
 const plain=h=>new DOMParser().parseFromString(String(h||""),"text/html").body.textContent.replace(/\s+/g," ").trim();
 async function pickFile(files){if(!files.length)return null;
-  const r=await wapi("commons.wikimedia.org",{action:"query",titles:files.slice(0,6).join("|"),prop:"imageinfo",iiprop:"url|extmetadata",iiurlwidth:"800",iiextmetadatafilter:"LicenseShortName|Artist"});
+  const r=await wapi("commons.wikimedia.org",{action:"query",titles:files.slice(0,6).join("|"),prop:"imageinfo",iiprop:"url|size|extmetadata",iiurlwidth:"800",iiextmetadatafilter:"LicenseShortName|Artist"});
   const map=new Map((r.query?.normalized||[]).map(n=>[n.from,n.to]));
   for(const f of files){const pg=(r.query?.pages||[]).find(x=>x.title===(map.get(f)||f.replace(/_/g," ")));const ii=pg?.imageinfo?.[0];if(!ii)continue;
-    const lic=ii.extmetadata?.LicenseShortName?.value||"";const u=ii.thumburl||ii.url||"";if(!freeLic(lic)||!/^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(u))continue;
+    if(ii.width&&ii.height&&ii.height>ii.width*1.05)continue;const lic=ii.extmetadata?.LicenseShortName?.value||"";const u=ii.thumburl||ii.url||"";if(!freeLic(lic)||!/^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(u))continue;
     return {u,by:(plain(ii.extmetadata?.Artist?.value)||"作者不明").slice(0,80),lic:lic.slice(0,40),pg:/^https:\/\/commons\.wikimedia\.org\//.test(ii.descriptionurl||"")?ii.descriptionurl:""}}
   return null}
 /* 1. ウィキペディアの記事の代表写真 → 2. Commons で名前を検索。ロゴ・地図・自由に使えない写真は使わない
@@ -1247,13 +1247,20 @@ function chainPhotoUnknown(s){return /スタバ|スターバックス|starbucks/
 function spotPhoto(s){return s?.photo?.u&&(!chainPhotoUnknown(s)||s.photo.own)?s.photo:null}
 function placeQuery(name){return String(name||"").replace(/スタバ/g,"スターバックス")}
 function chainBranchMatches(name,region,label){if(!chainPhotoUnknown({name}))return true;const detail=placeQuery(name).replace(/スターバックス(?:コーヒー)?|starbucks/ig,"").replace(region||"","").trim();const terms=detail.split(/\s+/).map(squash).filter(Boolean);return terms.every(k=>squash(label).includes(k))}
+function noPhotoSpot(s){return /空港|駅$|駅（|市内$|市中心|中心部$|ターミナル|乗り場|バス停/.test(s?.name||"")||/airport|railway station|train station|city cent(re|er)|downtown/i.test(s?.en||"")}
+const abroad=s=>s&&s.lat!=null&&s.lon!=null&&(s.lat<20||s.lat>46||s.lon<122||s.lon>154);
+async function enPhoto(s){if(!s.en)return null;const r=await wapi("en.wikipedia.org",{action:"query",titles:s.en,redirects:"1",prop:"pageimages|pageprops",ppprop:"disambiguation",piprop:"name",pilicense:"free"});
+  const pg=r.query?.pages?.[0];if(!pg||pg.missing||(pg.pageprops&&"disambiguation" in pg.pageprops))return null;return okFile(pg.pageimage)?await pickFile(["File:"+pg.pageimage]):null}
 async function findPhoto(s){
-  if(chainPhotoUnknown(s))return null;
+  if(chainPhotoUnknown(s)||noPhotoSpot(s))return null;
+  if(s.pfile&&okFile(s.pfile)){const x=await pickFile(["File:"+s.pfile]);if(x)return x}
+  if(abroad(s)){const x=await enPhoto(s);if(x)return x}
   const tries=[];if(s.wiki)tries.push([s.wiki,true]);if(s.name&&s.name!==s.wiki)tries.push([s.name,false]);
   for(const [title,trusted] of tries){if(trusted&&!squash(s.name).includes(squash(title)))continue;const r=await wapi("ja.wikipedia.org",{action:"query",titles:title,redirects:"1",prop:"pageimages|pageprops",ppprop:"disambiguation",piprop:"name",pilicense:"free"});
     const pg=r.query?.pages?.[0];if(!pg||pg.missing)continue;if(pg.pageprops&&"disambiguation" in pg.pageprops)continue;
     if(!trusted&&squash(pg.title)!==squash(title))continue;
     if(okFile(pg.pageimage)){const x=await pickFile(["File:"+pg.pageimage]);if(x)return x}if(trusted)break}
+  if(!abroad(s)){const x=await enPhoto(s);if(x)return x}
   for(const nm of [s.name,s.en].filter(Boolean)){const key=squash(nm);if(key.length<3||(s.cat==="food"&&key.length<5))continue;
     const r=await wapi("commons.wikimedia.org",{action:"query",list:"search",srsearch:nm+" filetype:bitmap",srnamespace:"6",srlimit:"8"});
     const x=await pickFile((r.query?.search||[]).map(x=>x.title).filter(t=>okFile(t)&&squash(t).includes(key)));if(x)return x}
@@ -1786,7 +1793,7 @@ ${t.move==="owncar"?"- 自家用車で移動する。レンタカーの予約・
 - 変えない日も含めて、全部の日の予定を返す
 - 出典・リンクは入れない。返事のデータは下の形の JSON にする
 ${aiCopyRules()}
-{"message":["変えた点を短く（3〜5個）"],"days":[{"date":"YYYY-MM-DD","area":"その日のエリア","items":[{"time":"HH:MM","arrive":"HH:MM（移動のときだけ）","kind":"move | see | food | stay | other","title":"予定の内容","note":"ひとこと（30字くらい）","spot":"場所の名前（行きたい場所の予定のとき）"}]}],"spots":[{"name":"新しく加えた場所の名前","area":"エリア","category":"see | food | shop | nature | activity | view | cafe","note":"おすすめの理由（60字くらい）","wiki":"日本語版ウィキペディアの記事名（なければ空文字）","name_en":"英語の名前","fee":"料金の目安","lat":0.0,"lon":0.0,"booking":false,"minutes":60,"rain_ok":false}]}`}
+{"message":["変えた点を短く（3〜5個）"],"days":[{"date":"YYYY-MM-DD","area":"その日のエリア","items":[{"time":"HH:MM","arrive":"HH:MM（移動のときだけ）","kind":"move | see | food | stay | other","title":"予定の内容","note":"ひとこと（30字くらい）","spot":"場所の名前（行きたい場所の予定のとき）"}]}],"spots":[{"name":"新しく加えた場所の名前","area":"エリア","category":"see | food | shop | nature | activity | view | cafe","note":"おすすめの理由（60字くらい）","wiki":"日本語版ウィキペディアの記事名（なければ空文字）","photo":"Wikimedia Commonsに実在する、その場所の景色が分かる横長の写真のファイル名（例：Rialto Bridge at sunset.jpg。確かでなければ空文字。空港・駅・街の中心には不要）","name_en":"英語の名前","fee":"料金の目安","lat":0.0,"lon":0.0,"booking":false,"minutes":60,"rain_ok":false}]}`}
 /* AI相談の書きかけの相談文は旅行ごとに持つ（別の旅行に混ざらない）。保存はしない画面内の下書き */
 const cgDraftGet=tid=>(S.cgDrafts&&tid&&S.cgDrafts[tid])||"";
 function cgDraftSet(tid,v){if(!tid)return;S.cgDrafts=S.cgDrafts||{};if(v)S.cgDrafts[tid]=String(v).slice(0,300);else delete S.cgDrafts[tid]}
@@ -2070,8 +2077,8 @@ function spotDetail(t,id){const s=t.spots[id];const ph=spotPhoto(s);const d=spot
    <div class="seg3" role="tablist">${[["info","概要"],["access","アクセス"],["near","周辺スポット"]].map(([k,l])=>`<button role="tab" data-a="dtab" data-k="${k}" aria-selected="${tab===k}">${l}</button>`).join("")}</div>
    <div class="sdbody">${tab==="info"?`${s.note?`<p class="sdnote">${esc(s.note)}</p>`:`<p class="sub">メモはまだありません。「…」の「編集」で書けます。</p>`}
      <div class="sdrows">${row(li("clock"),"所要時間",s.minutes?`約${fmtMin(s.minutes)}`:"")}${row(li("yen"),"料金",esc(s.fee||""))}${row(li("umbrella"),"雨の日",rainOk(s)?"楽しめます":"")}${row(li("ticket"),"予約",s.book?"必要":"")}${row(li("cal"),"日程",d?`${d}日目`:"まだ入っていません")}</div>`
-    :tab==="access"?`<div class="sdrows">${row(li("pin"),"エリア",esc(s.area||""))}${row(li("target"),"位置",s.lat!=null?`${(+s.lat).toFixed(4)}, ${(+s.lon).toFixed(4)}`:"まだ決まっていません")}</div>
-     <div class="row">${s.lat!=null?`<a class="btn" href="${Native.mapUrl(s)}" target="_blank" rel="noopener">Googleマップで開く</a><button class="btn" data-a="showSpot" data-id="${id}">アプリの地図で見る</button>`:`<button class="btn" data-a="pickFor" data-id="${id}">地図で位置を決める</button>`}${s.url?`<a class="btn" href="${esc(s.url)}" target="_blank" rel="noopener">参考リンク</a>`:""}</div>`
+    :tab==="access"?`<div class="sdrows">${row(li("pin"),"エリア",esc(s.area||""))}${row(li("target"),"位置",s.lat!=null?`${(+s.lat).toFixed(4)}, ${(+s.lon).toFixed(4)}${s.autoGeo?"（自動で入れた位置。ずれていたら直してください）":""}`:"まだ決まっていません")}</div>
+     <div class="row">${s.lat!=null?`<a class="btn" href="${Native.mapUrl(s)}" target="_blank" rel="noopener">Googleマップで開く</a><button class="btn" data-a="showSpot" data-id="${id}">アプリの地図で見る</button><button class="btn" data-a="pickFor" data-id="${id}">位置を直す</button>`:`<button class="btn" data-a="pickFor" data-id="${id}">地図で位置を決める</button>`}${s.url?`<a class="btn" href="${esc(s.url)}" target="_blank" rel="noopener">参考リンク</a>`:""}</div>`
     :near.length?`<div class="nearl">${near.map(({x,km})=>{const p2=spotPhoto(x);const mm=mainMove(t,km);return `<button class="nearr" data-a="detail" data-id="${x.id}">${p2?`<img src="${esc(phSrc(p2.u))}" alt="" loading="lazy" onerror="if(photoFallback(this))return;this.remove()">`:`<span class="nearni"><svg viewBox="0 0 24 24"><path d="${CAT_ICON[x.cat]||CAT_ICON.see}"/></svg></span>`}<span><b>${esc(x.name)}</b><small>約${km.toFixed(km<10?1:0)}km ・ ${MODE_L[mm]} 約${fmtMin(legMin(km,mm))}</small></span><span aria-hidden="true">›</span></button>`}).join("")}</div>`:`<p class="sub">位置が決まっているほかの場所がありません。</p>`}</div>
    <div class="sdcta">${s.lat!=null?`<a class="btn fill big" href="${Native.dirUrl(s)}" target="_blank" rel="noopener">ここに行く（ナビ開始）</a>`:""}${planBtns(t,{id,...s})}</div></article>`}
 function dayTag(t,id){const d=spotDay(t,id);return d?`<span class="tag" style="background:color-mix(in srgb,${dayColor(d)} 16%,transparent);color:${dayColor(d)}">${d}日目</span>`:`<span class="tag cand">候補</span>`}
@@ -2084,11 +2091,11 @@ function catThumb(s){return `<span class="thumb ticon" aria-hidden="true"><svg v
 function noPhotoCover(s){const ic=CAT_ICON[s.cat]||CAT_ICON.see;
   return `<figure class="sph nph">${inJapan(s)?miniMap(s):""}<span class="nic"><svg viewBox="0 0 24 24"><path d="${ic}"/></svg></span></figure>`}
 function spotCard(t,s){const ph=spotPhoto(s);
-  return `<article class="spot">${!ph&&s.photo?noPhotoCover(s):""}${ph?`<figure class="sph"><img src="${esc(phSrc(ph.u))}" alt="${esc(s.name)}" loading="lazy" onerror="if(photoFallback(this))return;this.parentNode.hidden=true">${ph.own?"":`<figcaption>${ph.pg?`<a href="${esc(ph.pg)}" target="_blank" rel="noopener">`:""}${esc(ph.by)} / ${esc(ph.lic)}${ph.pg?"</a>":""}</figcaption>`}</figure>`:""}<div class="meta">${dayTag(t,s.id)}${s.cat&&CATS[s.cat]?`<span class="tag">${CATS[s.cat]}</span>`:""}${s.area?`<span>${esc(s.area)}</span>`:""}${s.book?`<span class="tag warn">要予約</span>`:""}${s.minutes?`<span>約${s.minutes>=60?(s.minutes/60).toFixed(s.minutes%60?1:0)+"時間":s.minutes+"分"}</span>`:""}${s.lat==null?`<span class="tag warn">位置なし</span>`:""}</div>
+  return `<article class="spot">${!ph&&s.photo?noPhotoCover(s):""}${ph?`<figure class="sph"><img src="${esc(phSrc(ph.u))}" alt="${esc(s.name)}" loading="lazy" onerror="if(photoFallback(this))return;this.parentNode.hidden=true">${ph.own?"":`<figcaption>${ph.pg?`<a href="${esc(ph.pg)}" target="_blank" rel="noopener">`:""}${esc(ph.by)} / ${esc(ph.lic)}${ph.pg?"</a>":""}</figcaption>`}</figure>`:""}<div class="meta">${dayTag(t,s.id)}${s.cat&&CATS[s.cat]?`<span class="tag">${CATS[s.cat]}</span>`:""}${s.area?`<span>${esc(s.area)}</span>`:""}${s.book?`<span class="tag warn">要予約</span>`:""}${s.minutes?`<span>約${s.minutes>=60?(s.minutes/60).toFixed(s.minutes%60?1:0)+"時間":s.minutes+"分"}</span>`:""}${s.lat==null?`<span class="tag warn">位置なし</span>`:s.autoGeo?`<span class="tag">位置は自動</span>`:""}</div>
   <h3>${esc(s.name)}</h3>${s.note?`<p>${esc(s.note)}</p>`:""}${s.fee?`<span class="sub">料金：${esc(s.fee)}</span>`:""}
   ${S.confirm===s.id?`<div class="inbox row"><span class="sub" style="color:var(--warn)">削除しますか？（日程の予定は残ります）</span><button class="btn danger" data-a="delSpotYes" data-id="${s.id}">削除</button><button class="btn" data-a="noConfirm">やめる</button></div>`:""}
   ${S.assign===s.id?planBtns(t,s):""}
-  <div class="row sbtns">${S.assign===s.id?"":planBtns(t,s)}${s.lat!=null?`<a class="btn ghost" href="${Native.dirUrl(s)}" target="_blank" rel="noopener">ここへ行く</a>`:`<button class="btn ghost" data-a="pickFor" data-id="${s.id}">位置を決める</button>`}<span style="flex:1"></span>${moreMenu("s"+s.id,[...(s.lat!=null?[["showSpot","地図で見る",` data-id="${s.id}"`]]:[]),...(s.url?[["openUrl","リンクを開く",` data-url="${esc(s.url)}"`]]:[]),["editSpot","編集",` data-id="${s.id}"`],...(ph?[["noPhoto","写真を外す",` data-id="${s.id}"`]]:[]),["delSpot","削除",` data-id="${s.id}"`,1]])}</div></article>`}
+  <div class="row sbtns">${S.assign===s.id?"":planBtns(t,s)}${s.lat!=null?`<a class="btn ghost" href="${Native.dirUrl(s)}" target="_blank" rel="noopener">ここへ行く</a>${s.autoGeo?`<button class="btn ghost" data-a="pickFor" data-id="${s.id}">位置を直す</button>`:""}`:`<button class="btn ghost" data-a="pickFor" data-id="${s.id}">位置を決める</button>`}<span style="flex:1"></span>${moreMenu("s"+s.id,[...(s.lat!=null?[["showSpot","地図で見る",` data-id="${s.id}"`]]:[]),...(s.url?[["openUrl","リンクを開く",` data-url="${esc(s.url)}"`]]:[]),["editSpot","編集",` data-id="${s.id}"`],...(ph?[["noPhoto","写真を外す",` data-id="${s.id}"`]]:[]),["delSpot","削除",` data-id="${s.id}"`,1]])}</div></article>`}
 function planBtns(t,s){const d=spotDay(t,s.id);
   if(S.assign===s.id)return `<div class="assign"><span class="lbl">何時に入れる？（日にちを押すと入ります）</span>${timeSel("as_t",S.atime)}<div class="row" id="as_days">${asDays(t,s)}</div><div><button class="btn" data-a="cancel">やめる</button></div></div>`;
   return d?`<button class="btn" data-a="unassign" data-id="${s.id}" style="align-self:flex-start">日程から外す</button>`:`<button class="btn fill" data-a="assign" data-id="${s.id}" style="align-self:flex-start">日程に入れる</button>`}
@@ -2443,7 +2450,7 @@ function aiPromptData(t,o,kind){if(kind==="cost")return costPrompt(t,o);const ds
 - 実在して、今も営業している場所だけ。自信がない場所は入れない
 - お店は、長く続いていて名前がよく知られている所だけ。チェーン店や、名前に自信がないお店は入れない
 - spotsのnoteは60〜100字。最初の40字で何ができるか・どんな人に向くかを具体的に説明し、後半に見どころ・注意点を書く。架空の口コミや評価、宣伝文句は使わない。daysのnoteは短くてよい
-- 緯度・経度（lat, lon）は小数5桁。分からなければ null
+- 緯度・経度（lat, lon）は小数5桁で、必ず両方そろえて書く。その場所そのものの位置にする（駅や街の中心で代用しない）。自信がなければ両方 null
 - feeは日本円で「1人1000円」「1000〜2000円」「無料」のように書く。宿は「1室15000円」のように単位を明記する。分からない費用は「未確認」。実在しない料金を作らない。変わりやすいものはnoteに「要確認」と書く
 - 返事のデータは下の形の JSON にする。長いURLや出典一覧は入れず、料金を調べた場合はnoteに公式サイト名・確認日・券種を短く残す。検索できなければ「検索不可・未確認」と明記し、公式確認済みと称さない
 `;
@@ -2574,7 +2581,7 @@ function aiCheck(t,raw,kind){const ds=dates(t);const warn=[];const out={spots:[]
   if(kind==="plan")out.costs=aiCostCheck(raw.costs,warn);const exist=new Map(spots(t).map(s=>[normName(s.name),s.id]));const seen=new Set();
   (Array.isArray(raw.spots)?raw.spots:[]).slice(0,60).forEach(r=>{const name=str(r&&r.name,60);if(!name)return;const k=normName(name);if(seen.has(k))return;seen.add(k);
     let lat=+r.lat,lon=+r.lon;if(!(isFinite(lat)&&isFinite(lon))||Math.abs(lat)>90||Math.abs(lon)>180||(lat===0&&lon===0)){lat=null;lon=null}
-    out.spots.push({name,dup:exist.has(k),wiki:str(r.wiki,80),en:str(r.name_en,80),area:str(r.area,30),cat:CATS[r.category]?r.category:"see",note:str(r.note,300),fee:typeof r.fee==="string"&&r.fee.length>300?"未確認："+str(r.fee,290):str(r.fee,300),lat,lon,book:!!r.booking,minutes:+r.minutes>0?Math.min(600,Math.round(+r.minutes)):null,rain:!!r.rain_ok,insta:/^https:\/\/(www\.)?instagram\.com\/[A-Za-z0-9_.\/-]+$/.test(String(r.insta||""))?String(r.insta).slice(0,200):""})});
+    out.spots.push({name,dup:exist.has(k),wiki:str(r.wiki,80),en:str(r.name_en,80),area:str(r.area,30),cat:CATS[r.category]?r.category:"see",note:str(r.note,300),fee:typeof r.fee==="string"&&r.fee.length>300?"未確認："+str(r.fee,290):str(r.fee,300),lat,lon,book:!!r.booking,minutes:+r.minutes>0?Math.min(600,Math.round(+r.minutes)):null,rain:!!r.rain_ok,pfile:str(String(r&&r.photo||"").replace(/^(File|ファイル):/i,"").trim(),200),insta:/^https:\/\/(www\.)?instagram\.com\/[A-Za-z0-9_.\/-]+$/.test(String(r.insta||""))?String(r.insta).slice(0,200):""})});
   if(kind==="plan"){let invalid=0,reversed=0;for(const day of Array.isArray(raw.days)?raw.days:[])for(const x of Array.isArray(day?.items)?day.items:[]){if(!x||typeof x!=='object')continue;if((x.time&&!okTime(x.time))||(x.arrive&&!okTime(x.arrive)))invalid++;if(x.kind==='move'&&okTime(x.time)&&okTime(x.arrive)&&timeKey(okTime(x.arrive))<=timeKey(okTime(x.time)))reversed++}if(invalid)warn.push(`形式が正しくない時刻が${invalid}件あり、未定として扱います。取り込み後に確認してください`);if(reversed)warn.push(`到着が出発以前の移動が${reversed}件あります。翌日到着の場合も含め、到着日と時刻を確認してください`)}
   if(kind==="plan")(Array.isArray(raw.days)?raw.days:[]).forEach(d=>{const date=str(d&&d.date,10);if(!ds.includes(date)){if(date)warn.push(`${date} は旅行の日にちの外なので入れません`);return}
     const incoming=(Array.isArray(d.items)?d.items:[]).slice(0,30).map(x=>({time:okTime(x&&x.time),arrive:okTime(x&&x.arrive),kind:KINDS[x&&x.kind]?x.kind:"other",title:str(x&&x.title,60),note:aiTimeNote(x,str(x&&x.note,140),warn),spotName:str(x&&x.spot,60),alts:(Array.isArray(x&&x.alts)?x.alts:[]).slice(0,4).map(a=>str(a,60)).filter(Boolean)})).filter(x=>x.title).map(x=>{if(x.kind==='move'&&x.time&&x.arrive&&timeKey(x.arrive)<=timeKey(x.time)){const arrival=x.arrive;x.arrive='';x.flag=true;const hint='【到着日・時刻を確認：'+x.time+'発→'+arrival+'着】';x.note=aiNoteHint(x.note,x.note.length+hint.length<=160?hint:'【到着要確認：'+arrival+'】',warn)}return x});
@@ -2603,26 +2610,26 @@ async function autoLocate(tid,ids){const t=DB.trips[tid];if(!t||!ids.length||nav
   const todo=ids.map(id=>[id,t.spots?.[id]]).filter(([,s])=>s&&s.lat==null);if(!todo.length)return;
   const wcount={};todo.forEach(([,s])=>{if(s.wiki)wcount[s.wiki]=(wcount[s.wiki]||0)+1});
   const found={};const near=()=>tripCenter(t)||destinationCenter(t);
-  const ok=(p)=>{if(!p||!isFinite(p.lat)||!isFinite(p.lon)||!inJapan(p))return false;const c=near();return !c||distKm(c,p)<120};
+  const ok=(p,lim=120)=>{if(!p||!isFinite(p.lat)||!isFinite(p.lon)||!inJapan(p))return false;const c=near();return !c||distKm(c,p)<lim};
   const byTitles=async titles=>{const res={};for(let i=0;i<titles.length;i+=40){try{const r=await wapi("ja.wikipedia.org",{action:"query",titles:titles.slice(i,i+40).join("|"),redirects:"1",prop:"coordinates|pageprops",ppprop:"disambiguation"});
       const map={};(r.query.normalized||[]).forEach(n=>map[n.to]=n.from);(r.query.redirects||[]).forEach(n=>map[n.to]=map[n.from]||n.from);
       (r.query.pages||[]).forEach(pg=>{const co=!pg.missing&&!(pg.pageprops&&"disambiguation" in pg.pageprops)&&pg.coordinates?.[0];if(co)res[map[pg.title]||pg.title]={lat:co.lat,lon:co.lon}})}catch(e){}}return res};
   /* 1. 記事名がその場所だけのもの */
   const w1=await byTitles([...new Set(todo.filter(([,s])=>s.wiki&&wcount[s.wiki]===1).map(([,s])=>s.wiki))]);
-  todo.forEach(([id,s])=>{const p=s.wiki&&wcount[s.wiki]===1&&w1[s.wiki];if(ok(p))found[id]=p});
+  todo.forEach(([id,s])=>{const p=s.wiki&&wcount[s.wiki]===1&&w1[s.wiki];if(ok(p,normName(s.name).includes(normName(s.wiki))?120:40))found[id]=p});
   /* 2. 場所の名前そのものの記事 */
   const rest=todo.filter(([id])=>!found[id]);const w2=await byTitles([...new Set(rest.map(([,s])=>s.name))]);
-  rest.forEach(([id,s])=>{if(ok(w2[s.name]))found[id]=w2[s.name]});
+  rest.forEach(([id,s])=>{if(ok(w2[s.name],40))found[id]=w2[s.name]});
   /* 3. 地図の地名検索(エリア名つき) */
   for(const [id,s] of todo.filter(([id])=>!found[id])){try{const c=near();const r=await fetch("https://photon.komoot.io/api/?"+new URLSearchParams({q:[s.area||t.dest||"",placeQuery(s.name)].filter(Boolean).join(" "),limit:"1",...(c?{lat:c.lat.toFixed(3),lon:c.lon.toFixed(3)}:{})})).then(r=>r.ok?r.json():null);
       const g=r?.features?.[0]?.geometry?.coordinates;const pn=r?.features?.[0]?.properties?.name||"";const p=g&&{lat:+g[1],lon:+g[0]};
-      if(ok(p)&&pn&&(normName(pn).includes(normName(s.name).slice(0,4))||normName(s.name).includes(normName(pn).slice(0,4))))found[id]=p}catch(e){}}
+      const a=normName(pn),b=normName(s.name);if(ok(p,40)&&a&&(a===b||(a.length>=4&&b.includes(a)&&a.length>=b.length*0.7)||(b.length>=4&&a.includes(b))))found[id]=p}catch(e){}}
   const n=Object.keys(found).length;if(!n)return;const tt=DB.trips[tid];if(!tt)return;
   for(const [id,p] of Object.entries(found))if(tt.spots?.[id]&&tt.spots[id].lat==null){tt.spots[id].lat=Math.round(p.lat*1e5)/1e5;tt.spots[id].lon=Math.round(p.lon*1e5)/1e5;tt.spots[id].autoGeo=true}
   if(save()){toast(`${n}か所の位置を自動で入れました`+(todo.length>n?`（${todo.length-n}か所は地図で置いてください）`:""));if(S.tid===tid)draw()}}
 function aiApply(c,mode){if(S.ai?.kind==="cost"){const o=S.ai.o;return change("予測を更新しました",t=>{t.from=String(o.from||"").trim().slice(0,30);t.people=Number.isInteger(+o.people)&&+o.people>0&&+o.people<=50?+o.people:t.people;const cp=cleanCosts(t.costPlan);t.costPlan={...cp,facilityAuto:c.costs?.other?false:cp.facilityAuto,routeChanged:c.costs?.transport?false:cp.routeChanged,forecast:aiCostForecast(t,cp,c.costs,String(o.move||'').slice(0,30)),method:String(o.move||'').slice(0,30),transportScope:costTransportScope(t),routeScope:costScope(t,true,false),scope:costScope(t,true)};})}c=aiPrepare(T(),c,mode);GEO_NEW=[];const _tid=S.tid;const _ok=change(`${c.updates?.length&&!c.nItems?"到着時刻を補いました":`AIの${c.nItems?"プラン":"候補"}を取り込みました`}`,t=>{t.spots=t.spots||{};t.items=t.items||{};t.dayInfo=t.dayInfo||{};for(const u of c.updates||[])if(t.items[u.id]&&!t.items[u.id].arrive)t.items[u.id].arrive=u.arrive;for(const id of c.overlaps||[])if(t.items[id]){t.items[id].flag=true;const hint='【要確認：移動の到着時刻と重なっています】';if(!(t.items[id].note||'').includes(hint))t.items[id].note=hint+(t.items[id].note||'')}
   const ids=new Map(spots(t).map(s=>[normName(s.name),s.id]));
-  c.spots.forEach((s,i)=>{if(s.dup)return;const id=uid()+i;if(s.lat==null)GEO_NEW.push(id);t.spots[id]={name:s.name,wiki:s.wiki||"",en:s.en||"",area:s.area,cat:s.cat,note:s.note+(s.rain?"（雨の日もOK）":""),rain:!!s.rain,fee:s.fee,url:"",lat:s.lat,lon:s.lon,book:s.book,minutes:s.minutes,ai:true,created:Date.now()+i};ids.set(normName(s.name),id)});
+  c.spots.forEach((s,i)=>{if(s.dup)return;const id=uid()+i;if(s.lat==null)GEO_NEW.push(id);t.spots[id]={name:s.name,wiki:s.wiki||"",en:s.en||"",pfile:s.pfile||"",area:s.area,cat:s.cat,note:s.note+(s.rain?"（雨の日もOK）":""),rain:!!s.rain,fee:s.fee,url:"",lat:s.lat,lon:s.lon,book:s.book,minutes:s.minutes,ai:true,created:Date.now()+i};ids.set(normName(s.name),id)});
   /* 日程に出てくるのに候補の一覧にない場所は、候補として足す（写真を付けるため） */
   if(c.nItems)Object.values(c.days).flat().forEach((x,i)=>{if(x.spotName&&!ids.has(normName(x.spotName))&&x.kind!=="move"&&x.kind!=="stay"){const id=uid()+"x"+i;t.spots[id]={name:x.spotName,wiki:"",en:"",area:"",cat:x.kind==="food"?"food":"see",note:x.note||"",fee:"",url:"",lat:null,lon:null,book:false,minutes:null,ai:true,created:Date.now()+100+i};ids.set(normName(x.spotName),id)}});
   if(c.nItems){if(mode==="replace")for(const k of Object.keys(t.items))if(!t.items[k].fix)delete t.items[k];if(mode==="days"){const dd=new Set(Object.keys(c.days));for(const k of Object.keys(t.items))if(dd.has(t.items[k].date)&&!t.items[k].fix)delete t.items[k]}
@@ -2830,7 +2837,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-a]")
    case"aiCont":{const c=S.ai.c;const names=c.spots.map(x=>x.name).join("、");const pr=`さっきの答えは途中で切れてしまいました。まだ出していない「行きたい場所の候補」だけを、次の形の JSON で返してください。説明文・出典・リンクは付けないでください。
 ${aiCopyRules()}
 すでに出した場所：${names}
-{"spots":[{"name":"場所の名前","area":"エリア","category":"see | food | shop | nature | activity | view | cafe","note":"おすすめの理由（60字くらい）","wiki":"日本語版ウィキペディアの記事名（なければ空文字）","name_en":"英語の名前","fee":"料金の目安","lat":0.0,"lon":0.0,"booking":false,"minutes":60,"rain_ok":false}]}`;
+{"spots":[{"name":"場所の名前","area":"エリア","category":"see | food | shop | nature | activity | view | cafe","note":"おすすめの理由（60字くらい）","wiki":"日本語版ウィキペディアの記事名（なければ空文字）","photo":"Wikimedia Commonsに実在する、その場所の景色が分かる横長の写真のファイル名（例：Rialto Bridge at sunset.jpg。確かでなければ空文字。空港・駅・街の中心には不要）","name_en":"英語の名前","fee":"料金の目安","lat":0.0,"lon":0.0,"booking":false,"minutes":60,"rain_ok":false}]}`;
      try{await navigator.clipboard.writeText(pr);S.ai.contNext=true;toast("続きを頼む文をコピーしました。同じAIのチャットに貼って送ってください")}catch(e){S.ai.paste=pr;S.ai.manual=true;draw();toast("下の欄の文をコピーして、AIに送ってください")}break}
    case"aiApply":{aiReadForm();const c=S.ai.c,k=S.ai.kind;if(aiApply(c,S.ai.o.mode)){
      if(c.cut&&S.ai.contNext){const sent=S.ai.sent||DB.lastAI;S.ai={kind:"more",step:"form",o:{...aiDefaults(T()),count:10},sent,cont:true};draw();window.scrollTo(0,0);fillPhotos(S.tid);toast("取り込みました。続きの答えをコピーしたら「読み込む」を押してください");break}
@@ -2933,7 +2940,7 @@ ${aiCopyRules()}
    case"pickDraft":S.draft=readSpotForm();S.pick={name:S.draft.name,back:true,ll:S.draft.lat!=null?{lat:S.draft.lat,lon:S.draft.lon}:null};S.tab="map";S.vb=null;if(S.pick.ll)S.focus={...S.pick.ll};draw();if(S.pick.ll){const [x,y]=proj(S.pick.ll.lat,S.pick.ll.lon);setVB([x-8,y-8,16,16])}window.scrollTo(0,0);break;
    case"pickFor":S.pick={name:t.spots[id].name,id,ll:t.spots[id].lat!=null?{lat:t.spots[id].lat,lon:t.spots[id].lon}:null};S.tab="map";S.edit=null;S.vb=null;draw();window.scrollTo(0,0);break;
    case"pickOk":{const p=S.pick;S.pick=null;if(p.back){S.draft.lat=p.ll.lat;S.draft.lon=p.ll.lon;S.tab="spots";draw();window.scrollTo(0,0)}
-     else if(change(`${p.name}の位置を決めました`,t=>{t.spots[p.id].lat=p.ll.lat;t.spots[p.id].lon=p.ll.lon})){S.sel=p.id;redrawMap()}break}
+     else if(change(`${p.name}の位置を決めました`,t=>{t.spots[p.id].lat=p.ll.lat;t.spots[p.id].lon=p.ll.lon;delete t.spots[p.id].autoGeo})){S.sel=p.id;redrawMap()}break}
    case"pickCancel":{const p=S.pick;S.pick=null;if(p.back){S.tab="spots";draw()}else redrawMap();break}
    case"mapAddMode":S.mapAdding=!S.mapAdding;S.tapLL=null;S.sel=null;redrawMap();break;
    case"tapAdd":{const ll=S.tapLL;S.tapLL=null;S.mapAdding=false;
